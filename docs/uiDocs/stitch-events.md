@@ -9,7 +9,8 @@ Design scope: 26 October 2026. Events list, add/edit, reorder, deletion, and fee
 - Name is required. Date and time are optional, local India Standard Time. Venue is optional, but venue name, latitude, and longitude are written together. Omit fabricated venue/date values from unplanned rows.
 - The wedding span is context, not an event-date editor. No event-date-within-span restriction is specified in current product/API docs; do not invent a hard restriction or change wedding dates on event save.
 - Add appends an event to the schedule. Edit preserves its current order unless a reorder action is requested. Do not add event descriptions, end times, budgets, assigned people, or RSVP editors in this slice.
-- Venue entry must respect the documented coordinates. Use an optional venue group with Venue name, Latitude, and Longitude. Validate numeric latitude -90..90 and longitude -180..180 when a venue is supplied. All three may remain blank. Do not pretend a place-name string is a resolved location. A provider-backed place search/map may replace manual coordinates only after that service and selection contract are explicitly chosen; it is not part of this design task.
+- Venue selection now uses Google place search and a small Google map. Search a venue, address, or area; select a result; display its name/address and pin. Latitude/longitude populate automatically as read-only details. A user may refine the location by moving the pin or selecting a point on the map; keep the selected name and update coordinates together, displaying an updated address only after successful resolution. Never fabricate an address for a moved pin. Searching without selecting is not a saved venue. Venue remains optional, and changes persist only with event Save. No manual coordinate inputs.
+- Treat venue search text, selected place, and saved venue as separate state. Typing a replacement search must not silently overwrite the selected place. Show the currently selected location until a replacement is selected. Remove location clears name/address/coordinates together. Existing saved name/coordinates must render even if Google search is unavailable. Address/place ID persistence beyond existing venue fields requires an explicit API/data contract; displaying them in this design does not imply they are already stored. Google integration is a newly approved design requirement, not a claim that the maps implementation has shipped.
 - Clearing optional values needs a corresponding API clearing contract; the older API does not specify null/empty semantics. Design the clear controls but document this integration requirement rather than promising undocumented behavior.
 - Use explicit Move up/Move down in reorder mode, saving each movement through the existing per-event order update. There is no separate bulk Save order API. Disable invalid first/last moves and repeated changes while a move saves. Cross-page moves must use global order; do not treat a visible page as the entire schedule.
 - Delete removes the event from guest invitation event selections and removes its RSVP answers. It does not delete guests or other wedding records. No undo/restore endpoint is documented.
@@ -42,11 +43,11 @@ Fields:
 • Event name — required.
 • Date — optional.
 • Time — optional.
-• Optional Venue group: Venue name, Latitude, Longitude. All three can remain empty; when a venue is supplied require all three. Coordinates use decimal numeric values, including negatives. Show a quiet explanation of the complete location requirement. Do not introduce a map service, fake location search results, address autofill, or permission requests.
+• Optional Venue group: Google place search labeled “Search venue or location”, results showing name and address, a selected-location summary, and a compact Google map with one pin. Populate Latitude and Longitude automatically as read-only details beneath the map. No editable coordinate fields. Searching a venue, address, or area and selecting a result sets the location; moving the pin refines coordinates. Show “Move the pin to refine the location.” Keep the place name unless explicitly changed; do not fabricate a new address when pin resolution fails. Include Change location and Remove location actions. No current-location permission request.
 
 Show an example edit form with Mehendi, 12 March 2027, 4:00 pm IST, Rosewood Hall, latitude 28.6139, longitude 77.2090. Treat these as sample design data. Allow clearing optional date/time/location details; location clears as a complete group. Do not silently change the wedding's own dates or hard-restrict event dates to that span.
 
-Add places the event at the end. Edit keeps its position. On successful save, return to Events with updated content and existing green-check toast. Validation and failed saves preserve entered values and remain in the form. Inline errors cover missing name, invalid date/time, partial venue, and out-of-range coordinates. Temporary errors have a retry action. Buttons show Adding… / Saving… with stable width and prevent duplicate submission. Cancel and Back return without saving; if dirty, show a small accessible discard confirmation with Keep editing and Discard changes.
+Add places the event at the end. Edit keeps its position. On successful save, return to Events with updated content and existing green-check toast. Validation and failed saves preserve entered values and remain in the form. Inline errors cover missing name, invalid date/time, and unresolved location selection; free text alone must not silently become a venue. Include search loading, no results, place-details failure, map loading/unavailable, and retry states. A map rendering error must not erase a resolved selection; retain the summary and coordinates. Venue is optional, so a user can remove an unresolved draft and save the event without a location. Buttons show Adding… / Saving… with stable width and prevent duplicate submission. Cancel and Back return without saving; if dirty, show a small accessible discard confirmation with Keep editing and Discard changes.
 
 In Edit, separate Delete event from Save with whitespace and a fine divider. Use a quiet red text action consistent with existing danger styling.
 
@@ -75,9 +76,32 @@ Dialogs enter with a short 160–200ms fade and at most 6px movement. Keep butto
 PROTOTYPE / OUTPUT
 Connect existing Dashboard Add an event to Add event; Events sidebar to Events list; Add event → editor → successful list; Edit → editor → saved list; Cancel/Back → list; Reorder → move → Done → list; Delete → confirm/cancel/failure/success. Keep Dashboard and Weddings navigation destinations intact. Show that event changes eventually update the same schedule on Dashboard and Invitation preview, without duplicating editors there.
 
-Organize primary screens and named state variants clearly for desktop/mobile review. Demonstrate supported interactions in the preview; identify unsupported effects in the handoff. Keep WhatsApp sharing, YouTube fields, RSVP editing, vendors, payments, tasks, and new venue providers outside this design slice.
+Organize primary screens and named state variants clearly for desktop/mobile review. Demonstrate supported interactions in the preview; identify unsupported effects in the handoff. Google place search/map is the selected venue approach. Preserve Google branding/attribution and native map controls. Keep WhatsApp sharing, YouTube fields, RSVP editing, vendors, payments, tasks, and alternative venue providers outside this design slice.
 ```
 
 ## Implementation handoff checks
 
 Review duplicate submits, direct editor entry, first/last moves, single-event and all-deleted cases, global order across pagination, stale/deleted event responses, mutation failure recovery, unsaved edits, focus after dialog close/delete, and reduced motion. Refresh Dashboard and the Invitation preview from the same saved event data. Resolve optional-field clearing and server validation contracts before implementation; documentation does not create endpoints. Add no project-status feature entry until code lands.
+
+## Focused Stitch update — Google venue picker
+
+Paste this into the existing Add/Edit event design. It updates only venue entry.
+
+```text
+Update ONLY the Venue section in the existing MakeMyMarriage Add event and Edit event screens, desktop 1440px and mobile 390px. Preserve everything else: shell, fonts, colors, date/time fields, actions, spacing system, and save flow.
+
+Replace manually editable latitude/longitude with Google place search and a compact Google map.
+
+1. Label the search field “Search venue or location”. Placeholder: “Search a venue, address, or area”. Show a dropdown with readable place names and secondary addresses. Provide keyboard selection, clear focus, and touch-friendly rows.
+2. Selecting a result displays its name/address and centers a single pin on a small Google map below it. Reserve the map space to prevent layout jumps: roughly 240px high desktop and 200px mobile, full width of the venue group, with the existing 8px corners. Preserve required Google attribution and recognizable map controls.
+3. Below the map, show automatically populated Latitude and Longitude as read-only text details, visually secondary. Do not style them as editable fields.
+4. Explain “Move the pin to refine the location.” Support moving the pin or selecting a point on the map. Update coordinates automatically; keep the venue name, and update address only when resolved successfully. No address should be invented for a moved pin. Give a keyboard-operable refinement option rather than making drag the only method.
+5. Provide quiet Change location and Remove location actions. Change focuses search while retaining the current selection until a replacement is chosen. Remove clears the full location. Search typing alone does not replace or save a venue.
+6. The existing event Save persists the selected location with the other event details. Do not add a separate Save location button or autosave. Venue remains optional. Do not show a pin or coordinates as a selected venue before a valid location exists.
+
+Create named states: initial search, searching, results, selected place/map, refined pin, no results, place-details failure, map loading/unavailable, and existing saved venue in Edit. Retry failures inline. If the map fails after a place was resolved, preserve the selected name/address/coordinates. Search failure must not erase an existing saved location. A user can remove an unresolved draft to continue without a venue. Do not show misleading successful selections from free text alone.
+
+Use Outfit and the existing ivory/bronze palette and error treatment. Keep this a restrained functional section without new photos, decorative cards, permission prompts, or full-screen maps. Use short opacity feedback for search/results, preserve map position during typing, and avoid bouncing pins or zoom animations added for decoration. Respect reduced motion. Keep all existing form content and unrelated screens unchanged.
+
+Demonstrate search → select → map/pin → automatic coordinates → event Save. Clearly identify simulated map/search behavior in the prototype handoff; do not claim Google integration is live if it is only a design.
+```
