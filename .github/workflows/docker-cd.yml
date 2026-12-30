@@ -1,10 +1,9 @@
-
 name: CD - Docker Build and Push
 
 on:
   push:
     branches:
-      - main
+      - develop
 
 permissions:
   contents: read
